@@ -23,11 +23,10 @@ function failIfErrors(errors) {
   }
 }
 
-// POST /memories body: { userId, text, tags? }
+// POST /memories body: { text, tags? }
 function validateCreateMemory(req, _res, next) {
   const body = req.body || {};
   const errors = [];
-
 
   const text = typeof body.text === 'string' ? body.text.trim() : '';
   if (!text) {
@@ -57,7 +56,7 @@ function validateCreateMemory(req, _res, next) {
   next();
 }
 
-// GET /memories?userId=&limit=
+// GET /memories?limit=
 function validateListQuery(req, _res, next) {
   const errors = [];
   const limit = parseLimit(req.query.limit, errors);
@@ -68,7 +67,7 @@ function validateListQuery(req, _res, next) {
   next();
 }
 
-// GET /memories/search?userId=&q=&limit=
+// GET /memories/search?q=&mode=&limit=
 function validateSearchQuery(req, _res, next) {
   const errors = [];
 
@@ -88,6 +87,7 @@ function validateSearchQuery(req, _res, next) {
   next();
 }
 
+// POST /memories/transcript body: { transcript }
 function validateTranscript(req, _res, next) {
   const transcript = req.body?.transcript;
   if (typeof transcript !== 'string' || !transcript.trim() || transcript.length > 16000) {

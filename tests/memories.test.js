@@ -27,8 +27,9 @@ after(async () => {
   await disconnectRedis();
 });
 
-function saveMemory(body) {
-  return request(app).post('/memories').set('X-API-Key', keys[body.userId] || keys.user_1).send(body);
+// The API key decides the user, so tests pick the user by picking the key.
+function saveMemory(body, user = 'user_1') {
+  return request(app).post('/memories').set('X-API-Key', keys[user]).send(body);
 }
 
 function search(query) {
@@ -38,7 +39,6 @@ function search(query) {
 describe('POST /memories', () => {
   it('saves a memory and returns it with 201', async () => {
     const res = await saveMemory({
-      userId: 'user_1',
       text: 'Prefers calls after 6pm',
       tags: ['Schedule', ' schedule ', 'calls'],
     });
@@ -75,11 +75,11 @@ describe('POST /memories', () => {
 
 describe('GET /memories', () => {
   it("returns only that user's memories, newest first", async () => {
-    await saveMemory({ userId: 'user_1', text: 'First fact' });
-    await saveMemory({ userId: 'user_1', text: 'Second fact' });
-    await saveMemory({ userId: 'user_2', text: 'Other user fact' });
+    await saveMemory({ text: 'First fact' });
+    await saveMemory({ text: 'Second fact' });
+    await saveMemory({ text: 'Other user fact' }, 'user_2');
 
-    const res = await request(app).get('/memories').set('X-API-Key', keys.user_1).query({ userId: 'user_1' });
+    const res = await request(app).get('/memories').set('X-API-Key', keys.user_1);
 
     assert.equal(res.status, 200);
     assert.equal(res.body.count, 2);
@@ -90,13 +90,13 @@ describe('GET /memories', () => {
   });
 
   it('respects limit and rejects an invalid one', async () => {
-    await saveMemory({ userId: 'user_1', text: 'One' });
-    await saveMemory({ userId: 'user_1', text: 'Two' });
+    await saveMemory({ text: 'One' });
+    await saveMemory({ text: 'Two' });
 
-    const ok = await request(app).get('/memories').set('X-API-Key', keys.user_1).query({ userId: 'user_1', limit: 1 });
+    const ok = await request(app).get('/memories').set('X-API-Key', keys.user_1).query({ limit: 1 });
     assert.equal(ok.body.count, 1);
 
-    const bad = await request(app).get('/memories').set('X-API-Key', keys.user_1).query({ userId: 'user_1', limit: 500 });
+    const bad = await request(app).get('/memories').set('X-API-Key', keys.user_1).query({ limit: 500 });
     assert.equal(bad.status, 400);
   });
 
@@ -108,13 +108,13 @@ describe('GET /memories', () => {
 
 describe('GET /memories/search', () => {
   beforeEach(async () => {
-    await saveMemory({ userId: 'user_1', text: 'Allergic to peanuts', tags: ['health'] });
-    await saveMemory({ userId: 'user_1', text: 'Daughter is called Maya', tags: ['family'] });
-    await saveMemory({ userId: 'user_2', text: 'Also allergic to peanuts' });
+    await saveMemory({ text: 'Allergic to peanuts', tags: ['health'] });
+    await saveMemory({ text: 'Daughter is called Maya', tags: ['family'] });
+    await saveMemory({ text: 'Also allergic to peanuts' }, 'user_2');
   });
 
   it('finds matching memories for that user only', async () => {
-    const res = await search({ userId: 'user_1', q: 'peanuts' });
+    const res = await search({ q: 'peanuts' });
 
     assert.equal(res.status, 200);
     assert.equal(res.body.count, 1);
@@ -123,7 +123,7 @@ describe('GET /memories/search', () => {
   });
 
   it('matches on tags too', async () => {
-    const res = await search({ userId: 'user_1', q: 'family' });
+    const res = await search({ q: 'family' });
     assert.deepEqual(
       res.body.memories.map((m) => m.text),
       ['Daughter is called Maya']
@@ -131,7 +131,7 @@ describe('GET /memories/search', () => {
   });
 
   it('serves the second identical search from the Redis cache', async () => {
-    const query = { userId: 'user_1', q: 'peanuts' };
+    const query = { q: 'peanuts' };
 
     const first = await search(query);
     const second = await search(query);
@@ -142,10 +142,10 @@ describe('GET /memories/search', () => {
   });
 
   it('does not return stale results after a new memory is saved', async () => {
-    const query = { userId: 'user_1', q: 'peanuts' };
+    const query = { q: 'peanuts' };
     await search(query);
 
-    await saveMemory({ userId: 'user_1', text: 'Brother also hates peanuts' });
+    await saveMemory({ text: 'Brother also hates peanuts' });
     const res = await search(query);
 
     assert.equal(res.headers['x-cache'], 'MISS');
@@ -153,7 +153,7 @@ describe('GET /memories/search', () => {
   });
 
   it('requires q', async () => {
-    const res = await search({ userId: 'user_1' });
+    const res = await search({});
     assert.equal(res.status, 400);
   });
 });
@@ -185,16 +185,24 @@ describe('authenticated memories', () => {
     }
   });
 
-  it('denies attempts to override key ownership on writes, reads and imports', async () => {
+  it('ignores any userId in the request and uses the key owner', async () => {
     const foreign = { userId: 'user_2' };
-    const calls = [
-      request(app).post('/memories').send({ ...foreign, text: 'Test' }),
-      request(app).get('/memories').query(foreign),
-      request(app).get('/memories/search').query({ ...foreign, q: 'test' }),
-      request(app).post('/memories/transcript').send({ ...foreign, transcript: 'I prefer email.' }),
-    ];
-    for (const call of calls) assert.equal((await call.set('X-API-Key', keys.user_1)).status, 403);
-    assert.equal(await Memory.countDocuments(), 0);
+    await saveMemory({ text: 'Secret of user 2' }, 'user_2');
+
+    const saved = await saveMemory({ ...foreign, text: 'Saved with user_1 key' });
+    assert.equal(saved.status, 201);
+    assert.equal(saved.body.memory.userId, 'user_1');
+
+    const list = await request(app).get('/memories').set('X-API-Key', keys.user_1).query(foreign);
+    assert.deepEqual(list.body.memories.map((m) => m.text), ['Saved with user_1 key']);
+
+    const found = await search({ ...foreign, q: 'secret' });
+    assert.equal(found.body.count, 0);
+
+    const imported = await request(app).post('/memories/transcript').set('X-API-Key', keys.user_1)
+      .send({ ...foreign, transcript: 'I prefer email.' });
+    assert.equal(imported.body.memories[0].userId, 'user_1');
+    assert.equal(await Memory.countDocuments({ userId: 'user_2' }), 1);
   });
 
   it('imports caller facts once across retries and preserves negative statements', async () => {
