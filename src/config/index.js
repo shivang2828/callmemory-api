@@ -26,6 +26,9 @@ function readApiKeyOwners() {
   return owners;
 }
 
+// SHA-256 of "callmemory-demo-key", which is published in the README.
+const DEMO_KEY_DIGEST = '63722e653fd8b152e3d78fda5a77f389be2f943d3af745e756951e010bbbec0a';
+
 const config = {
   env: process.env.NODE_ENV || 'development',
   port: Number(process.env.PORT) || 3000,
@@ -34,5 +37,10 @@ const config = {
   redisUrl: required('REDIS_URL'),
   searchCacheTtlSeconds: Number(process.env.SEARCH_CACHE_TTL_SECONDS) || 60,
 };
+
+if (config.apiKeyOwners.has(DEMO_KEY_DIGEST) && config.env !== 'test') {
+  // Anyone who has read the README knows this key, so make it hard to miss.
+  console.warn('WARNING: the public demo API key is enabled. Set API_KEY_OWNERS to your own keys.');
+}
 
 module.exports = config;

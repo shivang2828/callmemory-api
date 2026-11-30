@@ -6,7 +6,10 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      API_KEY_OWNERS: ${API_KEY_OWNERS:-}
+      # Falls back to a public demo key ("callmemory-demo-key" for user demo_user)
+      # so `docker compose up` works out of the box. Set API_KEY_OWNERS in .env
+      # to use your own keys; the demo key then stops working.
+      API_KEY_OWNERS: ${API_KEY_OWNERS:-demo_user:63722e653fd8b152e3d78fda5a77f389be2f943d3af745e756951e010bbbec0a}
       # "mongo" and "redis" are the service names below. Compose's internal
       # DNS resolves them to the right containers.
       MONGO_URI: mongodb://mongo:27017/callmemory
