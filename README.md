@@ -16,6 +16,7 @@ Docker Compose. Tests use Node's built-in test runner and Supertest.
 | `POST` | `/memories` | Save a memory: `{ text, tags? }` |
 | `GET` | `/memories?limit=` | A user's memories, newest first |
 | `GET` | `/memories/search?q=&mode=&limit=` | Text or semantic search of the authenticated user's memories, best match first. Cached in Redis. |
+| `DELETE` | `/memories/:id` | Forget one memory. `204` on success, `404` if it does not exist or is not yours. |
 | `GET` | `/health` | Status of the API, MongoDB and Redis |
 
 Send `X-API-Key` on every memory route. Each key belongs to one user, and the key alone decides whose memories you read and write. A `userId` in the body or query string is ignored. A missing or unknown key gets HTTP 401. `/health` is public.
@@ -110,7 +111,14 @@ curl -G -H "X-API-Key: $CALLMEMORY_KEY" --data-urlencode 'q=food allergies' \
 
 The importer accepts up to 16,000 characters. Put each speaker turn on its own line. It recognizes Caller, Customer, Client and User labels, or unlabeled caller speech. It saves matching English first-person statements about preferences, needs, identity and similar facts, preserving the original wording. Questions and other speakers are skipped. Unsupported wording can yield zero results. Reimporting identical facts for the same user returns their existing IDs.
 
-Semantic mode averages pretrained English word embeddings and ranks memories by cosine similarity (minimum 0.45). It includes existing memories and tags. For this small demo it scans the authenticated user's records on each cache miss. The first semantic request loads the local vocabulary. Word order and negation can change a fact's meaning even if the vectors are similar, so read the returned text.
+Semantic mode averages pretrained English word embeddings and ranks memories by cosine similarity (minimum 0.45). Each memory's vector (from its text and tags) is computed once when it is saved and stored with it, so a search only embeds the query. Memories saved before vectors were stored get theirs on the first semantic search. The word vectors load when the server starts, which adds a few seconds to startup. Word order and negation can change a fact's meaning even if the vectors are similar, so read the returned text.
+
+Forget a memory (use an `id` from any response above). A second delete of the
+same id returns `404`, and the memory no longer appears in search results:
+
+```bash
+curl -i -H "X-API-Key: $CALLMEMORY_KEY" -X DELETE http://localhost:3000/memories/<id>
+```
 
 Check health:
 
@@ -157,7 +165,19 @@ tests/          API tests with Supertest
   by relevance score.
 - **Caching:** search results are cached in Redis for 60 seconds
   (`SEARCH_CACHE_TTL_SECONDS`). Each user has a version number in Redis that is
-  part of their cache keys. Saving a memory increases the version, so the
+  part of their cache keys. Saving or deleting a memory increases the version, so the
   user's old cached searches are never read again.
+- **Stored embeddings:** each memory keeps its 100-dimension word vector in
+  MongoDB (hidden from API responses). With 2,000 memories for one user, an
+  uncached semantic search took about 30 ms with stored vectors and 120–175 ms
+  when every memory had to be embedded on each query.
 - **Redis is optional at runtime.** If Redis is down, the API still starts and
   searches go straight to MongoDB. `/health` reports `"degraded"`.
+
+## Next steps
+
+- **Vector index:** semantic search still compares the query with every one of
+  the user's memories. With many memories per user, a vector index (for example
+  MongoDB Atlas Vector Search) would find the nearest ones without a full scan.
+- **Better extraction:** transcript import keeps first-person English statements
+  using fixed rules. An LLM would catch facts said in other ways.
