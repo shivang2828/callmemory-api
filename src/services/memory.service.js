@@ -1,6 +1,7 @@
 const { createHash } = require('node:crypto');
 const { extractFacts } = require('./transcript.service');
-const { rankMemories } = require('./semantic.service');
+const { embedMemory, rankMemories } = require('./semantic.service');
+const { AppError } = require('../middleware/errorHandler');
 const Memory = require('../models/memory.model');
 const cache = require('./cache.service');
 
@@ -19,7 +20,8 @@ function toResponse(doc) {
 }
 
 async function createMemory({ userId, text, tags }) {
-  const memory = await Memory.create({ userId, text, tags });
+  const embedding = embedMemory({ text, tags });
+  const memory = await Memory.create({ userId, text, tags, embedding });
   // This user's cached searches may now be missing the new memory.
   await cache.bumpUserVersion(userId);
   return toResponse(memory);
@@ -35,7 +37,7 @@ async function importTranscript({ userId, transcript }) {
       const now = new Date();
       const memory = await Memory.findOneAndUpdate(
         { _id: id },
-        { $setOnInsert: { userId, text, tags: [], createdAt: now, updatedAt: now } },
+        { $setOnInsert: { userId, text, tags: [], embedding: embedMemory({ text }), createdAt: now, updatedAt: now } },
         { upsert: true, returnDocument: 'after', timestamps: false }
       );
       if (memory.userId !== userId || memory.text !== text) {
@@ -70,8 +72,19 @@ async function searchMemories({ userId, q, limit, mode }) {
 
   let docs;
   if (mode === 'semantic') {
-    const cursor = Memory.find({ userId }).sort({ createdAt: -1, _id: -1 }).lean().cursor();
-    docs = await rankMemories(cursor, q, limit);
+    const cursor = Memory.find({ userId })
+      .select('+embedding')
+      .sort({ createdAt: -1, _id: -1 })
+      .lean()
+      .cursor();
+    const { best, backfill } = await rankMemories(cursor, q, limit);
+    // Save vectors computed for memories from before v3, in one round trip.
+    if (backfill.length > 0) {
+      await Memory.bulkWrite(backfill.map(({ id, embedding }) => ({
+        updateOne: { filter: { _id: id }, update: { $set: { embedding } } },
+      })));
+    }
+    docs = best;
   } else {
     docs = await Memory.find(
       { userId, $text: { $search: q } },
@@ -87,4 +100,16 @@ async function searchMemories({ userId, q, limit, mode }) {
   return { memories, cacheHit: false };
 }
 
-module.exports = { importTranscript, createMemory, listMemories, searchMemories };
+async function deleteMemory({ userId, id }) {
+  // Filtering by userId too means a key can only delete its own memories.
+  // Someone else's memory gets the same 404 as a missing one, so the API
+  // never reveals that another user's memory exists.
+  const { deletedCount } = await Memory.deleteOne({ _id: id, userId });
+  if (deletedCount === 0) {
+    throw new AppError(404, 'Memory not found');
+  }
+  // Cached searches may still contain the deleted memory.
+  await cache.bumpUserVersion(userId);
+}
+
+module.exports = { importTranscript, createMemory, listMemories, searchMemories, deleteMemory };

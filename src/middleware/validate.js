@@ -97,4 +97,21 @@ function validateTranscript(req, _res, next) {
   next();
 }
 
-module.exports = { validateTranscript, validateCreateMemory, validateListQuery, validateSearchQuery };
+// DELETE /memories/:id
+function validateMemoryId(req, _res, next) {
+  // A MongoDB ObjectId is 24 hex characters. Checking here turns a bad id into
+  // a clear 400 instead of a Mongoose CastError (500).
+  if (!/^[a-f0-9]{24}$/i.test(req.params.id)) {
+    throw new AppError(400, 'id must be a 24-character hex memory id');
+  }
+  req.validated = { userId: req.userId, id: req.params.id };
+  next();
+}
+
+module.exports = {
+  validateTranscript,
+  validateCreateMemory,
+  validateListQuery,
+  validateSearchQuery,
+  validateMemoryId,
+};

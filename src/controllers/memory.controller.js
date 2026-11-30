@@ -25,4 +25,10 @@ async function importTranscript(req, res) {
   res.json({ count: memories.length, memories });
 }
 
-module.exports = { importTranscript, createMemory, listMemories, searchMemories };
+async function deleteMemory(req, res) {
+  await memoryService.deleteMemory(req.validated);
+  // 204 No Content: it worked, and there is nothing to send back.
+  res.status(204).end();
+}
+
+module.exports = { importTranscript, createMemory, listMemories, searchMemories, deleteMemory };

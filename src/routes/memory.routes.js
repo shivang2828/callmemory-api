@@ -5,6 +5,7 @@ const {
   validateCreateMemory,
   validateListQuery,
   validateSearchQuery,
+  validateMemoryId,
 } = require('../middleware/validate');
 
 const authenticate = require('../middleware/auth');
@@ -16,5 +17,6 @@ router.post('/transcript', validateTranscript, controller.importTranscript);
 router.post('/', validateCreateMemory, controller.createMemory);
 router.get('/', validateListQuery, controller.listMemories);
 router.get('/search', validateSearchQuery, controller.searchMemories);
+router.delete('/:id', validateMemoryId, controller.deleteMemory);
 
 module.exports = router;
