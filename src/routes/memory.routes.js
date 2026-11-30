@@ -6,7 +6,10 @@ const {
   validateSearchQuery,
 } = require('../middleware/validate');
 
+const authenticate = require('../middleware/auth');
+
 const router = express.Router();
+router.use(authenticate);
 
 router.post('/', validateCreateMemory, controller.createMemory);
 router.get('/', validateListQuery, controller.listMemories);

@@ -1,18 +1,11 @@
 const { AppError } = require('./errorHandler');
 
-const USER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_TEXT_LENGTH = 2000;
 const MAX_TAGS = 10;
 const MAX_TAG_LENGTH = 30;
 const MAX_QUERY_LENGTH = 200;
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
-
-function checkUserId(userId, errors) {
-  if (typeof userId !== 'string' || !USER_ID_PATTERN.test(userId)) {
-    errors.push('userId is required: 1-64 letters, numbers, "_" or "-"');
-  }
-}
 
 function parseLimit(rawLimit, errors) {
   if (rawLimit === undefined) return DEFAULT_LIMIT;
@@ -35,7 +28,6 @@ function validateCreateMemory(req, _res, next) {
   const body = req.body || {};
   const errors = [];
 
-  checkUserId(body.userId, errors);
 
   const text = typeof body.text === 'string' ? body.text.trim() : '';
   if (!text) {
@@ -61,26 +53,24 @@ function validateCreateMemory(req, _res, next) {
   failIfErrors(errors);
 
   // Pass on only the fields we checked; anything extra in the body is ignored.
-  req.validated = { userId: body.userId, text, tags };
+  req.validated = { userId: req.userId, text, tags };
   next();
 }
 
 // GET /memories?userId=&limit=
 function validateListQuery(req, _res, next) {
   const errors = [];
-  checkUserId(req.query.userId, errors);
   const limit = parseLimit(req.query.limit, errors);
   failIfErrors(errors);
 
   // In Express 5 req.query is read-only, so cleaned values go on req.validated.
-  req.validated = { userId: req.query.userId, limit };
+  req.validated = { userId: req.userId, limit };
   next();
 }
 
 // GET /memories/search?userId=&q=&limit=
 function validateSearchQuery(req, _res, next) {
   const errors = [];
-  checkUserId(req.query.userId, errors);
 
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   if (!q) {
@@ -92,7 +82,7 @@ function validateSearchQuery(req, _res, next) {
   const limit = parseLimit(req.query.limit, errors);
   failIfErrors(errors);
 
-  req.validated = { userId: req.query.userId, q, limit };
+  req.validated = { userId: req.userId, q, limit };
   next();
 }
 

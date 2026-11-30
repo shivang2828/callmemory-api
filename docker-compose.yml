@@ -6,6 +6,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
+      API_KEY_OWNERS: ${API_KEY_OWNERS:-}
       # "mongo" and "redis" are the service names below. Compose's internal
       # DNS resolves them to the right containers.
       MONGO_URI: mongodb://mongo:27017/callmemory

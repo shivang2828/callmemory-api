@@ -1,4 +1,4 @@
-require('./setup-env');
+const keys = require('./setup-env');
 const { describe, it, before, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
 const request = require('supertest');
@@ -28,11 +28,11 @@ after(async () => {
 });
 
 function saveMemory(body) {
-  return request(app).post('/memories').send(body);
+  return request(app).post('/memories').set('X-API-Key', keys[body.userId] || keys.user_1).send(body);
 }
 
 function search(query) {
-  return request(app).get('/memories/search').query(query);
+  return request(app).get('/memories/search').set('X-API-Key', keys.user_1).query(query);
 }
 
 describe('POST /memories', () => {
@@ -54,11 +54,11 @@ describe('POST /memories', () => {
   });
 
   it('returns 400 with every validation error at once', async () => {
-    const res = await saveMemory({ userId: 'bad id!', text: '   ', tags: 'not-an-array' });
+    const res = await saveMemory({ text: '   ', tags: 'not-an-array' });
 
     assert.equal(res.status, 400);
     assert.equal(res.body.error.message, 'Validation failed');
-    assert.equal(res.body.error.details.length, 3);
+    assert.equal(res.body.error.details.length, 2);
     assert.equal(await Memory.countDocuments(), 0);
   });
 
@@ -79,7 +79,7 @@ describe('GET /memories', () => {
     await saveMemory({ userId: 'user_1', text: 'Second fact' });
     await saveMemory({ userId: 'user_2', text: 'Other user fact' });
 
-    const res = await request(app).get('/memories').query({ userId: 'user_1' });
+    const res = await request(app).get('/memories').set('X-API-Key', keys.user_1).query({ userId: 'user_1' });
 
     assert.equal(res.status, 200);
     assert.equal(res.body.count, 2);
@@ -93,16 +93,16 @@ describe('GET /memories', () => {
     await saveMemory({ userId: 'user_1', text: 'One' });
     await saveMemory({ userId: 'user_1', text: 'Two' });
 
-    const ok = await request(app).get('/memories').query({ userId: 'user_1', limit: 1 });
+    const ok = await request(app).get('/memories').set('X-API-Key', keys.user_1).query({ userId: 'user_1', limit: 1 });
     assert.equal(ok.body.count, 1);
 
-    const bad = await request(app).get('/memories').query({ userId: 'user_1', limit: 500 });
+    const bad = await request(app).get('/memories').set('X-API-Key', keys.user_1).query({ userId: 'user_1', limit: 500 });
     assert.equal(bad.status, 400);
   });
 
-  it('requires userId', async () => {
+  it('requires an API key', async () => {
     const res = await request(app).get('/memories');
-    assert.equal(res.status, 400);
+    assert.equal(res.status, 401);
   });
 });
 
