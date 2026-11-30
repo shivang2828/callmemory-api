@@ -1,3 +1,6 @@
+const { createHash } = require('node:crypto');
+const { extractFacts } = require('./transcript.service');
+const { rankMemories } = require('./semantic.service');
 const Memory = require('../models/memory.model');
 const cache = require('./cache.service');
 
@@ -22,6 +25,27 @@ async function createMemory({ userId, text, tags }) {
   return toResponse(memory);
 }
 
+async function importTranscript({ userId, transcript }) {
+  const facts = extractFacts(transcript);
+  const memories = [];
+  try {
+    for (const text of facts) {
+      // A retry after a partial import finds the same per-user fact.
+      const id = createHash('sha256').update(JSON.stringify([userId, text])).digest('hex').slice(0, 24);
+      const now = new Date();
+      const memory = await Memory.findOneAndUpdate(
+        { _id: id, userId, text },
+        { $setOnInsert: { tags: [], createdAt: now, updatedAt: now } },
+        { upsert: true, returnDocument: 'after', timestamps: false }
+      );
+      memories.push(toResponse(memory));
+    }
+  } finally {
+    if (facts.length) await cache.bumpUserVersion(userId);
+  }
+  return memories;
+}
+
 async function listMemories({ userId, limit }) {
   const docs = await Memory.find({ userId })
     .sort({ createdAt: -1 })
@@ -32,26 +56,32 @@ async function listMemories({ userId, limit }) {
 }
 
 // Returns { memories, cacheHit } so the controller can report HIT or MISS.
-async function searchMemories({ userId, q, limit }) {
+async function searchMemories({ userId, q, limit, mode }) {
   const version = await cache.getUserVersion(userId);
-  const cacheKey = `memories:search:${userId}:v${version}:${limit}:${q.toLowerCase()}`;
+  const cacheKey = `memories:search:${mode}:${userId}:v${version}:${limit}:${q.toLowerCase()}`;
 
   const cached = await cache.getJson(cacheKey);
   if (cached) {
     return { memories: cached, cacheHit: true };
   }
 
-  const docs = await Memory.find(
-    { userId, $text: { $search: q } },
-    { score: { $meta: 'textScore' } }
-  )
-    .sort({ score: { $meta: 'textScore' }, createdAt: -1 })
-    .limit(limit)
-    .lean();
+  let docs;
+  if (mode === 'semantic') {
+    const cursor = Memory.find({ userId }).sort({ createdAt: -1, _id: -1 }).lean().cursor();
+    docs = await rankMemories(cursor, q, limit);
+  } else {
+    docs = await Memory.find(
+      { userId, $text: { $search: q } },
+      { score: { $meta: 'textScore' } }
+    )
+      .sort({ score: { $meta: 'textScore' }, createdAt: -1 })
+      .limit(limit)
+      .lean();
+  }
 
   const memories = docs.map(toResponse);
   await cache.setJson(cacheKey, memories);
   return { memories, cacheHit: false };
 }
 
-module.exports = { createMemory, listMemories, searchMemories };
+module.exports = { importTranscript, createMemory, listMemories, searchMemories };

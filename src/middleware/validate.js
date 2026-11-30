@@ -72,6 +72,8 @@ function validateListQuery(req, _res, next) {
 function validateSearchQuery(req, _res, next) {
   const errors = [];
 
+  const mode = req.query.mode ?? 'text';
+  if (!['semantic', 'text'].includes(mode)) errors.push('mode must be text or semantic');
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   if (!q) {
     errors.push('q is required and must be a non-empty string');
@@ -82,8 +84,17 @@ function validateSearchQuery(req, _res, next) {
   const limit = parseLimit(req.query.limit, errors);
   failIfErrors(errors);
 
-  req.validated = { userId: req.userId, q, limit };
+  req.validated = { userId: req.userId, q, limit, mode };
   next();
 }
 
-module.exports = { validateCreateMemory, validateListQuery, validateSearchQuery };
+function validateTranscript(req, _res, next) {
+  const transcript = req.body?.transcript;
+  if (typeof transcript !== 'string' || !transcript.trim() || transcript.length > 16000) {
+    throw new AppError(400, 'transcript must be a non-empty string of at most 16000 characters');
+  }
+  req.validated = { userId: req.userId, transcript };
+  next();
+}
+
+module.exports = { validateTranscript, validateCreateMemory, validateListQuery, validateSearchQuery };

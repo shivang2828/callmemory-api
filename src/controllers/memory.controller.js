@@ -20,4 +20,9 @@ async function searchMemories(req, res) {
   res.json({ count: memories.length, memories });
 }
 
-module.exports = { createMemory, listMemories, searchMemories };
+async function importTranscript(req, res) {
+  const memories = await memoryService.importTranscript(req.validated);
+  res.json({ count: memories.length, memories });
+}
+
+module.exports = { importTranscript, createMemory, listMemories, searchMemories };
