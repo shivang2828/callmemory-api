@@ -1,0 +1,50 @@
+services:
+  api:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      # "mongo" and "redis" are the service names below. Compose's internal
+      # DNS resolves them to the right containers.
+      MONGO_URI: mongodb://mongo:27017/callmemory
+      REDIS_URL: redis://redis:6379
+      SEARCH_CACHE_TTL_SECONDS: 60
+    depends_on:
+      # Wait until the databases pass their health checks, not just until
+      # their containers have started.
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  mongo:
+    image: mongo:7
+    # Bound to 127.0.0.1 so only this machine can reach it (for `npm run dev`
+    # and `npm test`), not the rest of the network.
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  # Named volume so memories survive `docker compose down`.
+  # `docker compose down -v` deletes it.
+  mongo-data:
