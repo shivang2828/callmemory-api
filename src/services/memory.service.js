@@ -34,10 +34,13 @@ async function importTranscript({ userId, transcript }) {
       const id = createHash('sha256').update(JSON.stringify([userId, text])).digest('hex').slice(0, 24);
       const now = new Date();
       const memory = await Memory.findOneAndUpdate(
-        { _id: id, userId, text },
-        { $setOnInsert: { tags: [], createdAt: now, updatedAt: now } },
+        { _id: id },
+        { $setOnInsert: { userId, text, tags: [], createdAt: now, updatedAt: now } },
         { upsert: true, returnDocument: 'after', timestamps: false }
       );
+      if (memory.userId !== userId || memory.text !== text) {
+        throw new Error('Transcript fact identifier collision');
+      }
       memories.push(toResponse(memory));
     }
   } finally {

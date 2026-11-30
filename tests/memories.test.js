@@ -173,3 +173,69 @@ describe('health and unknown routes', () => {
     assert.match(res.body.error.message, /Route not found/);
   });
 });
+
+describe('authenticated memories', () => {
+  it('rejects missing or unknown keys on every memory route', async () => {
+    for (const key of ['', 'invalid']) {
+      const calls = [
+        request(app).post('/memories'), request(app).get('/memories'),
+        request(app).get('/memories/search'), request(app).post('/memories/transcript'),
+      ];
+      for (const call of calls) assert.equal((await call.set('X-API-Key', key)).status, 401);
+    }
+  });
+
+  it('denies attempts to override key ownership on writes, reads and imports', async () => {
+    const foreign = { userId: 'user_2' };
+    const calls = [
+      request(app).post('/memories').send({ ...foreign, text: 'Test' }),
+      request(app).get('/memories').query(foreign),
+      request(app).get('/memories/search').query({ ...foreign, q: 'test' }),
+      request(app).post('/memories/transcript').send({ ...foreign, transcript: 'I prefer email.' }),
+    ];
+    for (const call of calls) assert.equal((await call.set('X-API-Key', keys.user_1)).status, 403);
+    assert.equal(await Memory.countDocuments(), 0);
+  });
+
+  it('imports caller facts once across retries and preserves negative statements', async () => {
+    const transcript = 'Agent: I prefer text.\nCaller: I am not allergic to peanuts. I prefer email.\nAgent: I need help.';
+    function send() {
+      return request(app).post('/memories/transcript').set('X-API-Key', keys.user_1).send({ transcript });
+    }
+    await search({ q: 'peanuts' });
+    const [first, simultaneous] = await Promise.all([send(), send()]);
+    assert.equal(simultaneous.status, 200);
+    assert.equal(first.status, 200);
+    assert.deepEqual(first.body.memories.map(m => m.text), ['I am not allergic to peanuts.', 'I prefer email.']);
+    assert.deepEqual((await send()).body, first.body);
+    assert.equal(await Memory.countDocuments({ userId: 'user_1' }), 2);
+    assert.equal((await search({ q: 'peanuts' })).body.count, 1);
+  });
+
+  it('rejects invalid input and returns zero for a transcript without facts', async () => {
+    for (const transcript of ['', null, 'a'.repeat(16001)]) {
+      const res = await request(app).post('/memories/transcript').set('X-API-Key', keys.user_1).send({ transcript });
+      assert.equal(res.status, 400);
+    }
+    const res = await request(app).post('/memories/transcript').set('X-API-Key', keys.user_1)
+      .send({ transcript: 'Agent: I prefer email.\nCaller: I need to call back?' });
+    assert.deepEqual(res.body, { count: 0, memories: [] });
+    assert.equal((await search({ q: 'test', mode: 'wrong' })).status, 400);
+  });
+
+  it('finds a paraphrase in older records and isolates cached results by owner and mode', async () => {
+    await Memory.create({ userId: 'user_1', text: 'Allergic to peanuts' });
+    await saveMemory({ text: 'Prefers evening appointments' });
+    const query = { q: 'food allergies', mode: 'semantic', limit: 1 };
+    const first = await search(query);
+    assert.equal(first.status, 200);
+    assert.equal(first.body.memories[0].text, 'Allergic to peanuts');
+    assert.equal((await search(query)).headers['x-cache'], 'HIT');
+    const other = await request(app).get('/memories/search').set('X-API-Key', keys.user_2).query(query);
+    assert.equal(other.headers['x-cache'], 'MISS');
+    assert.equal(other.body.count, 0);
+    assert.equal((await search({ ...query, mode: 'text' })).headers['x-cache'], 'MISS');
+    await saveMemory({ text: 'Food allergies include shellfish' });
+    assert.equal((await search(query)).headers['x-cache'], 'MISS');
+  });
+});
