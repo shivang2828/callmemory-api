@@ -5,8 +5,8 @@ When finished, change it to `Done — outcome, branch, next step`.
 
 ## Claimed and done
 
-- [claude] Done — v1: project setup, `POST /memories`, `GET /memories`, `GET /memories/search` with Redis cache, central error handler, `/health`, Dockerfile and Compose, README, 13 tests. Branch `claude/first-version`. Next: Shivang reviews and merges into `main`.
-- [claude] Done — added `AGENTS.md`, `CLAUDE.md` and this file so every agent gets the same context. Branch `claude/first-version`.
+- [claude] Done — v1: project setup, `POST /memories`, `GET /memories`, `GET /memories/search` with Redis cache, central error handler, `/health`, Dockerfile and Compose, README, 13 tests. Merged into `main` on 30 Nov 2026. Next: pick a next-version task below.
+- [claude] Done — added `AGENTS.md`, `CLAUDE.md` and this file so every agent gets the same context. Merged into `main` on 30 Nov 2026.
 
 ## Next version (not claimed)
 
