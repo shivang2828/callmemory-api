@@ -5,6 +5,11 @@ const memorySchema = new mongoose.Schema(
     userId: { type: String, required: true, trim: true },
     text: { type: String, required: true, trim: true, maxlength: 2000 },
     tags: { type: [String], default: [] },
+    // Word-vector of text + tags, saved once so semantic search does not
+    // recompute it on every query. select: false keeps it out of normal reads
+    // (about 1 KB per memory); semantic search asks for it with +embedding.
+    // default: undefined, so memories saved before v3 have no field at all.
+    embedding: { type: [Number], select: false, default: undefined },
   },
   {
     // Adds createdAt and updatedAt automatically.

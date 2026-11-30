@@ -3,6 +3,7 @@ const { createApp } = require('./app');
 const { connectMongo, disconnectMongo } = require('./config/db');
 const { connectRedis, disconnectRedis } = require('./config/redis');
 const Memory = require('./models/memory.model');
+const { loadModel } = require('./services/semantic.service');
 
 async function start() {
   await connectMongo();
@@ -16,6 +17,11 @@ async function start() {
   connectRedis()
     .then(() => console.log('Connected to Redis'))
     .catch((err) => console.error('Could not connect to Redis:', err.message));
+
+  // Load the word vectors (a few seconds) before taking traffic, so the first
+  // save or semantic search does not pay that cost.
+  loadModel();
+  console.log('Loaded word vectors');
 
   const app = createApp();
   const server = app.listen(config.port, () => {
