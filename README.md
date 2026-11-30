@@ -18,14 +18,15 @@ Docker Compose. Tests use Node's built-in test runner and Supertest.
 | `GET` | `/memories/search?q=&mode=&limit=` | Text or semantic search of the authenticated user's memories, best match first. Cached in Redis. |
 | `GET` | `/health` | Status of the API, MongoDB and Redis |
 
-Send `X-API-Key` on every memory route. Each random key belongs to one user. A missing or unknown key gets HTTP 401. Older clients can include their own `userId`; another user's ID gets HTTP 403. Health checks are public.
+Send `X-API-Key` on every memory route. Each key belongs to one user, and the key alone decides whose memories you read and write. A `userId` in the body or query string is ignored. A missing or unknown key gets HTTP 401. `/health` is public.
 
 Rules enforced on input:
 
-- `userId`: 1–64 letters, numbers, `_` or `-`.
+- `transcript`: required for import, at most 16,000 characters.
 - `text`: required, at most 2000 characters.
 - `tags`: optional array of at most 10 strings, each at most 30 characters. Tags are trimmed, lower-cased and de-duplicated.
 - `q`: required for search, at most 200 characters.
+- `mode`: `text` (default) or `semantic`.
 - `limit`: 1–100, default 20.
 
 Errors always look like `{ "error": { "message": "...", "details": [...] } }`.
@@ -33,17 +34,33 @@ Errors always look like `{ "error": { "message": "...", "details": [...] } }`.
 ## Run it with Docker Compose
 
 ```bash
-# In a fresh shell, generate a client key and export only its digest to Compose.
-export CALLMEMORY_KEY="$(openssl rand -hex 32)"
-export API_KEY_OWNERS="user_42:$(printf %s "$CALLMEMORY_KEY" | openssl dgst -sha256 -r | cut -d' ' -f1)"
 docker compose up --build -d
+export CALLMEMORY_KEY=callmemory-demo-key
 ```
 
 This starts the API on `http://localhost:3000`, plus MongoDB and Redis. The API
 waits for both databases to pass their health checks before it starts. Memories
 are kept in the `mongo-data` volume. `docker compose down -v` deletes them.
 
-For repeat runs, keep the client key in your secret store and the ownership mapping in your gitignored `.env`. Separate multiple entries with commas. To revoke a key, remove its entry and recreate the API container. Use HTTPS when exposing the API outside localhost.
+With no configuration, the API accepts one **public demo key**,
+`callmemory-demo-key`, which belongs to the user `demo_user`. The API logs a
+warning while it is enabled. It is only for trying the API on your own machine.
+
+### Use your own keys
+
+The server never stores keys, only `userId:sha256(key)` entries in
+`API_KEY_OWNERS`. Setting `API_KEY_OWNERS` replaces the demo key.
+
+```bash
+export CALLMEMORY_KEY="$(openssl rand -hex 32)"
+echo "API_KEY_OWNERS=user_42:$(printf %s "$CALLMEMORY_KEY" | openssl dgst -sha256 -r | cut -d' ' -f1)"
+```
+
+Put the printed line in `.env` (replacing any existing `API_KEY_OWNERS` line),
+then run `docker compose up -d`. Compose reads `.env` automatically.
+
+Separate several users with commas. To revoke a key, remove its entry and
+restart the API container. Use HTTPS when exposing the API beyond localhost.
 
 ## Try it
 
@@ -52,25 +69,25 @@ Save two memories:
 ```bash
 curl -H "X-API-Key: $CALLMEMORY_KEY" -X POST http://localhost:3000/memories \
   -H "Content-Type: application/json" \
-  -d '{"userId":"user_42","text":"Prefers to be called after 6pm on weekdays","tags":["schedule","calls"]}'
+  -d '{"text":"Prefers to be called after 6pm on weekdays","tags":["schedule","calls"]}'
 ```
 
 ```bash
 curl -H "X-API-Key: $CALLMEMORY_KEY" -X POST http://localhost:3000/memories \
   -H "Content-Type: application/json" \
-  -d '{"userId":"user_42","text":"Is allergic to peanuts","tags":["health"]}'
+  -d '{"text":"Is allergic to peanuts","tags":["health"]}'
 ```
 
 List the user's memories:
 
 ```bash
-curl -H "X-API-Key: $CALLMEMORY_KEY" "http://localhost:3000/memories?userId=user_42"
+curl -H "X-API-Key: $CALLMEMORY_KEY" "http://localhost:3000/memories"
 ```
 
 Search them. Run this twice: the `X-Cache` header changes from `MISS` to `HIT`.
 
 ```bash
-curl -i -H "X-API-Key: $CALLMEMORY_KEY" "http://localhost:3000/memories/search?userId=user_42&q=calls"
+curl -i -H "X-API-Key: $CALLMEMORY_KEY" "http://localhost:3000/memories/search?q=calls"
 ```
 
 See a validation error:
@@ -78,7 +95,7 @@ See a validation error:
 ```bash
 curl -H "X-API-Key: $CALLMEMORY_KEY" -X POST http://localhost:3000/memories \
   -H "Content-Type: application/json" \
-  -d '{"userId":"bad id","text":""}'
+  -d '{"text":"","tags":"not-a-list"}'
 ```
 
 Import a transcript, then search for a related concept:
@@ -106,7 +123,6 @@ curl http://localhost:3000/health
 ```bash
 cp .env.example .env
 docker compose up -d mongo redis
-# Set API_KEY_OWNERS as above or fill it in .env before startup.
 npm ci
 npm run dev
 ```

@@ -17,7 +17,7 @@ endpoints and curl examples. Keep it to at most 6 endpoints.
 ## Commands
 
 ```bash
-docker compose up --build              # set API_KEY_OWNERS per README first; full stack: API on :3000, Mongo, Redis
+docker compose up --build              # full stack: API on :3000, Mongo, Redis (public demo key unless API_KEY_OWNERS is set)
 docker compose up -d mongo redis       # just the databases, for dev and tests
 cp .env.example .env && npm run dev    # API on your machine with auto-restart
 npm test                               # needs Mongo and Redis running
@@ -57,8 +57,8 @@ tests/             node:test + Supertest, against real Mongo and Redis
   gap: if Redis is down when a memory is saved, a stale search can be served for
   up to `SEARCH_CACHE_TTL_SECONDS` after Redis returns.
 - **Default text search is MongoDB `$text`:** whole words with stemming, not substrings.
-
-- **Memory ownership comes from the API key digest.** Keep the same authenticated user ID through validation, Mongo filters and Redis keys.
+- **Memory ownership comes from the API key digest.** Keep the same authenticated user ID through validation, Mongo filters and Redis keys. Any `userId` sent in the body or query is ignored, not checked: there are no older clients to support.
+- **Compose falls back to a public demo key** (`callmemory-demo-key`, user `demo_user`) so `docker compose up` works with no setup. `src/config/index.js` logs a warning while it is enabled. Setting `API_KEY_OWNERS` replaces it.
 - **Transcript import is extractive.** Preserve supported first-person statements, hash the owner and text for retry-safe IDs, and invalidate searches after writes.
 - **Semantic search uses local pretrained English word vectors.** A cursor scans one user's memories on a cache miss so v1 records work without migration. Search mode is part of the cache key.
 
