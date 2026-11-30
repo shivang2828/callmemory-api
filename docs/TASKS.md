@@ -10,7 +10,6 @@ When finished, change it to `Done — outcome, branch, next step`.
 - [claude] Done — v1: project setup, `POST /memories`, `GET /memories`, `GET /memories/search` with Redis cache, central error handler, `/health`, Dockerfile and Compose, README, 13 tests. Merged into `main` on 30 Nov 2026.
 - [claude] Done — added `AGENTS.md`, `CLAUDE.md` and this file so every agent gets the same context. Merged into `main` on 30 Nov 2026.
 
-## Ideas for v3 (not claimed)
+## v3
 
-- `DELETE /memories/:id`, so a user can ask the assistant to forget something.
-- Store each memory's embedding when it is saved, so semantic search does not re-compute every memory on each query.
+- [claude] In progress — `DELETE /memories/:id`, and store each memory's embedding when it is saved (backfilling older memories on first semantic search). Branch `claude/v3-delete-embeddings`. Files: `src/models/memory.model.js`, `src/services/memory.service.js`, `src/services/semantic.service.js`, `src/controllers/memory.controller.js`, `src/routes/memory.routes.js`, `src/middleware/validate.js`, `tests/memories.test.js`, `README.md`, `AGENTS.md`, `docs/TASKS.md`.
