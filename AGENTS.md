@@ -31,8 +31,9 @@ test. They never touch dev data.
 ```
 src/config/        index.js (env), db.js (Mongo), redis.js (Redis client)
 src/models/        memory.model.js (schema and indexes)
-src/middleware/    validate.js, errorHandler.js (AppError, notFound, errorHandler)
-src/services/      memory.service.js (logic), cache.service.js (Redis helpers)
+src/middleware/    auth.js (API key), validate.js, errorHandler.js (AppError, notFound, errorHandler)
+src/services/      memory.service.js (logic), cache.service.js (Redis helpers),
+                   transcript.service.js (fact extraction), semantic.service.js (word vectors)
 src/controllers/   memory.controller.js
 src/routes/        memory.routes.js, health.routes.js
 src/app.js         builds the Express app (tests import this)
@@ -60,7 +61,10 @@ tests/             node:test + Supertest, against real Mongo and Redis
 - **Memory ownership comes from the API key digest.** Keep the same authenticated user ID through validation, Mongo filters and Redis keys. Any `userId` sent in the body or query is ignored, not checked: there are no older clients to support.
 - **Compose falls back to a public demo key** (`callmemory-demo-key`, user `demo_user`) so `docker compose up` works with no setup. `src/config/index.js` logs a warning while it is enabled. Setting `API_KEY_OWNERS` replaces it.
 - **Transcript import is extractive.** Preserve supported first-person statements, hash the owner and text for retry-safe IDs, and invalidate searches after writes.
-- **Semantic search uses local pretrained English word vectors.** A cursor scans one user's memories on a cache miss so v1 records work without migration. Search mode is part of the cache key.
+- **Semantic search uses local pretrained English word vectors.** A cursor scans one user's memories on a cache miss. Search mode is part of the cache key.
+- **Each memory stores its vector** in `embedding` (101 numbers: 100 dimensions plus the length wink's `cosine()` uses). It is computed on create and transcript import, has `select: false` so normal reads skip it, and `default: undefined` so older memories have no field. Semantic search computes missing vectors and saves them with one `bulkWrite` (backfill), so no migration script is needed. `server.js` loads the model (about 4 s) before listening.
+- **`DELETE /memories/:id` filters by `userId` as well as `_id`.** Another user's memory gets the same 404 as a missing one, so the API never confirms it exists. Delete bumps the user's cache version like a save.
+- **The API is at its 6-endpoint limit.** Adding an endpoint means removing or merging one.
 
 ## Learning notes
 
