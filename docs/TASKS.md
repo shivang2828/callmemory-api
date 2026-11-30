@@ -12,4 +12,4 @@ When finished, change it to `Done — outcome, branch, next step`.
 
 ## v3
 
-- [claude] Done — v3: `DELETE /memories/:id` (204, or 404 for missing or another user's memory; invalidates cached searches) and stored embeddings (saved on create and import, backfilled for older memories on first semantic search, model loaded at startup). About 4–6× faster uncached semantic search at 2,000 memories. 26 tests pass; checked in Docker. Branch `claude/v3-delete-embeddings`. Next: Shivang merges into `main`. Possible v4: vector index (Atlas Vector Search) instead of scanning, LLM-based extraction.
+- [claude] Done — v3: `DELETE /memories/:id` (204, or 404 for missing or another user's memory; invalidates cached searches) and stored embeddings (saved on create and import, backfilled for older memories on first semantic search, model loaded at startup). About 4–6× faster uncached semantic search at 2,000 memories. 26 tests pass; checked in Docker. Branch `claude/v3-delete-embeddings`. Merged into `main` on 30 Nov 2026. Possible v4: vector index (Atlas Vector Search) instead of scanning, LLM-based extraction.
