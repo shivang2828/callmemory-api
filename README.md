@@ -123,8 +123,10 @@ tests/          API tests with Supertest
 - **Redis is optional at runtime.** If Redis is down, the API still starts and
   searches go straight to MongoDB. `/health` reports `"degraded"`.
 
-## Not in this version
+## Next version
 
-- Authentication: any caller can read any `userId`'s memories.
-- Pulling facts out of a raw transcript automatically: the caller sends the facts.
-- Semantic (meaning-based) search with embeddings.
+Planned, not built yet:
+
+- **Authentication.** Today any caller can read any `userId`'s memories.
+- **Pulling facts out of a raw call transcript automatically.** Today the caller sends the facts.
+- **Semantic (meaning-based) search with embeddings,** so "food allergies" finds "allergic to peanuts".
