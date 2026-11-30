@@ -247,3 +247,94 @@ describe('authenticated memories', () => {
     assert.equal((await search(query)).headers['x-cache'], 'MISS');
   });
 });
+
+describe('DELETE /memories/:id', () => {
+  function remove(id, user = 'user_1') {
+    return request(app).delete(`/memories/${id}`).set('X-API-Key', keys[user]);
+  }
+
+  it('deletes your own memory with 204 and it disappears from the list', async () => {
+    const saved = await saveMemory({ text: 'Lives in Pune' });
+
+    const res = await remove(saved.body.memory.id);
+    assert.equal(res.status, 204);
+    assert.equal(res.text, '');
+
+    const list = await request(app).get('/memories').set('X-API-Key', keys.user_1);
+    assert.equal(list.body.count, 0);
+  });
+
+  it("returns 404 for someone else's memory and leaves it in place", async () => {
+    const saved = await saveMemory({ text: 'Belongs to user 2' }, 'user_2');
+
+    const res = await remove(saved.body.memory.id, 'user_1');
+    assert.equal(res.status, 404);
+    assert.equal(await Memory.countDocuments({ userId: 'user_2' }), 1);
+  });
+
+  it('returns 404 for a memory that does not exist and 400 for a bad id', async () => {
+    assert.equal((await remove('0123456789abcdef01234567')).status, 404);
+    assert.equal((await remove('not-an-id')).status, 400);
+  });
+
+  it('requires an API key', async () => {
+    const saved = await saveMemory({ text: 'Keep me' });
+    const res = await request(app).delete(`/memories/${saved.body.memory.id}`);
+    assert.equal(res.status, 401);
+    assert.equal(await Memory.countDocuments(), 1);
+  });
+
+  it('removes the memory from cached searches', async () => {
+    const saved = await saveMemory({ text: 'Allergic to peanuts' });
+    const query = { q: 'peanuts' };
+    assert.equal((await search(query)).body.count, 1);
+
+    await remove(saved.body.memory.id);
+    const res = await search(query);
+
+    assert.equal(res.headers['x-cache'], 'MISS');
+    assert.equal(res.body.count, 0);
+  });
+
+  it('can delete a memory imported from a transcript', async () => {
+    const imported = await request(app).post('/memories/transcript').set('X-API-Key', keys.user_1)
+      .send({ transcript: 'Caller: I prefer email.' });
+
+    const res = await remove(imported.body.memories[0].id);
+    assert.equal(res.status, 204);
+    assert.equal(await Memory.countDocuments(), 0);
+  });
+});
+
+describe('stored embeddings', () => {
+  async function storedEmbedding(id) {
+    const doc = await Memory.findById(id).select('+embedding').lean();
+    return doc.embedding;
+  }
+
+  it('saves a vector with each new memory but never returns it', async () => {
+    const saved = await saveMemory({ text: 'Allergic to peanuts', tags: ['health'] });
+    assert.equal(saved.body.memory.embedding, undefined);
+    assert.equal((await storedEmbedding(saved.body.memory.id)).length, 101);
+
+    const imported = await request(app).post('/memories/transcript').set('X-API-Key', keys.user_1)
+      .send({ transcript: 'Caller: I prefer email.' });
+    assert.equal((await storedEmbedding(imported.body.memories[0].id)).length, 101);
+
+    const list = await request(app).get('/memories').set('X-API-Key', keys.user_1);
+    assert.ok(list.body.memories.every((m) => m.embedding === undefined));
+    const found = await search({ q: 'food allergies', mode: 'semantic' });
+    assert.ok(found.body.memories.every((m) => m.embedding === undefined));
+  });
+
+  it('backfills the vector of a memory saved before v3 on the first semantic search', async () => {
+    // Inserted directly, without a vector, like a memory saved by v2.
+    const old = await Memory.create({ userId: 'user_1', text: 'Allergic to peanuts' });
+    assert.equal(await storedEmbedding(old._id), undefined);
+
+    const res = await search({ q: 'food allergies', mode: 'semantic' });
+
+    assert.equal(res.body.memories[0].text, 'Allergic to peanuts');
+    assert.equal((await storedEmbedding(old._id)).length, 101);
+  });
+});
